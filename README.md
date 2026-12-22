@@ -16,11 +16,29 @@ Find your OpenCode2 config at ~/.config/opencode.jsonc
   // ...
   "plugins": [
     // ...
-    "github:Sn0wo2/oc-catalog-matcher"
-  ]
+    "github:Sn0wo2/oc-catalog-matcher",
+  ],
 }
 ```
 
-Set `providers.<providerID>.cataID` to a preferred catalog provider ID. If unavailable, fall back to the catalog provider that best matches providerID.
+Nothing else to configure. Every `providers.<providerID>.models.<key>` you configured is matched against the catalog on its own, using the same documents OpenCode loads: the global config, each directory from the project root down to where you started, and their `.opencode/` folders.
 
-Similarly, set `providers.<providerID>.models.<modelID>.cataID` to a preferred catalog model ID. If unavailable, fall back to the catalog model that best matches modelID.
+## Pinning a catalog target
+
+When the automatic match picks the wrong entry, pin it in the plugin entry's `options` instead of editing model config:
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "github:Sn0wo2/oc-catalog-matcher",
+      "options": {
+        "providers": { "openrouter": "zai" },
+        "models": { "zai/glm-4.7-air": "glm-4.6" },
+      },
+    },
+  ],
+}
+```
+
+`providers` maps a configured provider ID to a catalog provider ID; `models` maps `providerID/configKey` to a catalog model ID. Both also accept `{ "cataID": "..." }` objects.

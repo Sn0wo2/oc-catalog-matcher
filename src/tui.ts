@@ -1,8 +1,9 @@
 import { Plugin } from "@opencode/plugin/tui"
+
 import { matchRpc } from "./rpc.ts"
 
 export default Plugin.define({
-  id: "oc-catalog-matcher",
+  id: matchRpc.id,
   setup: (ctx) => {
     const rpc = ctx.client.rpc(matchRpc)
     let selected: string | undefined

@@ -1,114 +1,120 @@
+import { AISDKNative } from "@opencode/core/aisdk-native"
+import { Provider } from "@opencode/core/provider"
+import { Variant } from "@opencode/core/variant"
 import { type Model, Plugin } from "@opencode/plugin"
-import { MERGEABLE_KEYS, matchDonors } from "./match/donor.ts"
-import { resolveVariants } from "./match/variants.ts"
-import { matchRpc } from "./rpc.ts"
-import { loadTargets, type Target } from "./target/load.ts"
+import { isEqual } from "es-toolkit"
+
+import { type CatalogMatch, matchRpc } from "./rpc.ts"
+import { matchDonors } from "./server/match.ts"
+import { loadTargets } from "./server/targets.ts"
 
 export default Plugin.define({
-  id: "oc-catalog-matcher",
+  id: matchRpc.id,
   setup: async (ctx) => {
-    const targets = await loadTargets(ctx.location)
-    let matches = new Map<string, { target: Target; donor: { model: Model.Info; providerPackage: string } }>()
-    let resolveMatches = () => {}
-    const matchesReady = new Promise<void>((resolve) => {
-      resolveMatches = resolve
+    const targets = await loadTargets(ctx.location, ctx.options)
+    const active = [...targets.values()]
+    const keep = Map.groupBy(active, (target) => target.providerID)
+    const resolvePackage = (model: Model.Info, fallback: string) => {
+      const name = Provider.packageName(model.package ?? fallback)
+      return AISDKNative.native(name, { providerID: model.providerID, modelID: model.modelID }) ?? name
+    }
+    let matches = new Map<string, { info: CatalogMatch; protocol: string; variants: Model.Info["variants"] }>()
+    const providers = await ctx.provider.transform((draft) => {
+      const next: typeof matches = new Map()
+      const fuzzy: string[] = []
+      try {
+        const donors = matchDonors(draft, active)
+        for (const [providerID, group] of keep) {
+          const ids = new Set(group.map((target) => target.configKey))
+          for (const id of draft.get(providerID)?.models.keys() ?? [])
+            if (!ids.has(id)) draft.models.remove(providerID, id)
+        }
+        for (const [key, { candidate, modelScore, providerScore }] of donors) {
+          const target = targets.get(key)
+          if (!target) continue
+          const { providerID, configKey: modelID } = target
+          const { providerID: catalogProviderID, modelID: catalogModelID, model } = candidate
+          try {
+            const metadata = { ...candidate.metadata }
+            delete metadata.variants
+            if (catalogProviderID !== providerID) {
+              delete metadata.settings
+              delete metadata.headers
+              delete metadata.body
+            }
+            const protocol = resolvePackage(model, draft.get(catalogProviderID)?.provider.package ?? "")
+            const variants = structuredClone(model.variants)
+            draft.models.update(providerID, modelID, (current) => Object.assign(current, structuredClone(metadata)))
+            next.set(key, {
+              info: { providerID, modelID, catalogProviderID, catalogModelID, modelScore, providerScore },
+              protocol,
+              variants,
+            })
+            if (modelScore < 100)
+              fuzzy.push(
+                `${providerID}/${modelID} -> ${catalogProviderID}/${catalogModelID} (model ${modelScore}, provider ${providerScore})`,
+              )
+          } catch (error) {
+            console.warn(`[${matchRpc.id}] failed to update ${providerID}/${modelID}`, error)
+          }
+        }
+        if (fuzzy.length)
+          console.warn(`[${matchRpc.id}] fuzzy matches (${fuzzy.length}):\n  ${fuzzy.slice(0, 40).join("\n  ")}`)
+        if (targets.size > donors.size)
+          console.warn(`[${matchRpc.id}] ${targets.size - donors.size} target(s) with no donatable catalog sibling`)
+      } catch (error) {
+        console.warn(`[${matchRpc.id}] transform failed`, error)
+      } finally {
+        matches = next
+      }
+    })
+    const models = await ctx.model.transform((editor) => {
+      for (const { info, protocol, variants } of matches.values()) {
+        if (!variants.length) continue
+        const model = editor.get(info.providerID, info.modelID)
+        if (!model) continue
+        const fallback = editor.provider.get(info.providerID)?.provider.package ?? ""
+        if (
+          model.variants.length &&
+          !isEqual(
+            model.variants,
+            Variant.resolve({ ...model, package: model.package ?? fallback }, [{ type: "effort" }]),
+          )
+        )
+          continue
+        const name = resolvePackage(model, fallback)
+        let resolved = variants
+        if (!name || name !== protocol) {
+          const ids = new Set(variants.map((entry) => String(entry.id)))
+          const efforts = [...ids].filter((id) => id !== "thinking")
+          resolved = Variant.resolve({ ...model, package: name }, [
+            ...(efforts.some((id) => id !== "none") ? [{ type: "effort" as const, values: efforts }] : []),
+            ...(ids.has("none") || ids.has("thinking") ? [{ type: "toggle" as const }] : []),
+          ]).filter((entry) => ids.has(entry.id))
+        }
+        if (resolved.length) model.variants = structuredClone(resolved) as typeof model.variants
+      }
     })
     const rpc = await ctx.rpc.register(matchRpc, {
-      lookup: async (input) => {
-        const { providerID, modelID } = input
-        await matchesReady
-        const donor = matches.get(`${providerID}\0${modelID}`)?.donor
-        if (!donor) return { matched: false as const }
+      lookup: async ({ providerID, modelID }) => {
+        await ctx.model.list()
+        const info = matches.get(`${providerID}\0${modelID}`)?.info
+        if (!info) return { matched: false as const }
         return {
           matched: true as const,
-          catalogProviderID: donor.model.providerID,
-          catalogModelID: donor.model.id,
+          catalogProviderID: info.catalogProviderID,
+          catalogModelID: info.catalogModelID,
         }
       },
-    })
-    const registration = await ctx.provider.transform((draft) => {
-      try {
-        const activeTargets = [...targets.values()]
-        const matched = matchDonors(draft.list(), activeTargets)
-        const configured = new Map<string, Set<string>>()
-        for (const target of activeTargets)
-          configured.set(
-            target.providerID,
-            configured.get(target.providerID)?.add(target.configKey) ?? new Set([target.configKey]),
-          )
-        for (const [providerID, models] of configured)
-          for (const id of draft.get(providerID)?.models.keys() ?? [])
-            if (!models.has(id)) draft.models.remove(providerID, id)
-        const next: typeof matches = new Map()
-        const fuzzy = []
-        let unmatched = 0
-        for (const target of activeTargets) {
-          const match = matched.get(`${target.providerID}\0${target.configKey}`)
-          if (!match) {
-            unmatched++
-            continue
-          }
-          if (match.modelScore < 100)
-            fuzzy.push(
-              `${target.providerID}/${target.configKey} -> ${match.candidate.providerID}/${match.candidate.modelID} ` +
-                `(model ${match.modelScore}, provider ${match.providerScore})`,
-            )
-          try {
-            next.set(`${target.providerID}\0${target.configKey}`, {
-              target,
-              donor: {
-                model: structuredClone(match.candidate.model),
-                providerPackage: draft.get(match.candidate.providerID)?.provider.package ?? "",
-              },
-            })
-            draft.models.update(target.providerID, target.configKey, (model) => {
-              for (const mergeKey of MERGEABLE_KEYS) {
-                if (
-                  mergeKey === "enabled" ||
-                  mergeKey === "variants" ||
-                  (match.candidate.providerID !== target.providerID &&
-                    (mergeKey === "settings" || mergeKey === "headers" || mergeKey === "body"))
-                )
-                  continue
-                const value = match.candidate.metadata[mergeKey]
-                if (value !== undefined) (model as Record<string, unknown>)[mergeKey] = value
-              }
-            })
-          } catch (error) {
-            console.warn(`[model-catalog-match] failed to update ${target.providerID}/${target.configKey}`, error)
-          }
-        }
-        matches = next
-        if (fuzzy.length > 0)
-          console.warn(
-            `[model-catalog-match] fuzzy matches (${fuzzy.length}):\n  ` +
-              fuzzy.slice(0, 40).join("\n  ") +
-              (fuzzy.length > 40 ? `\n  …+${fuzzy.length - 40} more` : ""),
-          )
-        if (unmatched > 0)
-          console.warn(`[model-catalog-match] ${unmatched} target(s) with no donatable catalog sibling`)
-      } catch (error) {
-        console.warn("[model-catalog-match] transform failed", error)
-      } finally {
-        resolveMatches()
-      }
-    })
-    const modelRegistration = await ctx.model.transform((models) => {
-      for (const entry of matches.values()) {
-        const model = models.get(entry.target.providerID, entry.target.configKey)
-        if (model?.variants.length !== 0) continue
-        model.variants = structuredClone(
-          resolveVariants(
-            { model, providerPackage: models.provider.get(entry.target.providerID)?.provider.package ?? "" },
-            entry.donor,
-          ),
-        ) as typeof model.variants
-      }
+      list: async ({ providerID }) => {
+        await ctx.model.list()
+        return Array.from(matches.values()).flatMap(({ info }) =>
+          providerID === undefined || info.providerID === providerID ? [info] : [],
+        )
+      },
     })
     return async () => {
-      await registration.dispose()
-      await modelRegistration.dispose()
-      await rpc.dispose()
+      await Promise.all([rpc.dispose(), models.dispose(), providers.dispose()])
     }
   },
 })

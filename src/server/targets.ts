@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+
+import { names } from "@opencode/core/config/discovery"
 import type { Location } from "@opencode/plugin"
 import { kebabCase } from "es-toolkit"
 import { isPlainObject } from "es-toolkit/predicate"
@@ -11,11 +13,18 @@ export type Target = {
   configKey: string
   cataID?: string
   providerCataID?: string
-  modelKeys: readonly string[]
+  modelID?: string
   providerKey: string
 }
 
-export async function loadTargets(location: Location.Info) {
+export async function loadTargets(location: Location.Info, options: unknown = {}) {
+  const hints = isPlainObject(options) ? options : {}
+  const providerHints = isPlainObject(hints["providers"]) ? hints["providers"] : {}
+  const modelHints = isPlainObject(hints["models"]) ? hints["models"] : {}
+  const catalogID = (value: unknown) => {
+    if (typeof value === "string") return value.trim() || undefined
+    return isPlainObject(value) && typeof value["cataID"] === "string" ? value["cataID"].trim() || undefined : undefined
+  }
   const directories = []
   const root = resolve(location.project.directory)
   let current = resolve(location.directory)
@@ -27,17 +36,15 @@ export async function loadTargets(location: Location.Info) {
     current = parent
   }
   const paths = [
-    ...["opencode.json", "opencode.jsonc"].map((name) =>
+    ...names.map((name) =>
       join(
         process.env["OPENCODE_CONFIG_DIR"]?.trim() ||
           join(process.env["XDG_CONFIG_HOME"]?.trim() || join(homedir(), ".config"), "opencode"),
         name,
       ),
     ),
-    ...directories.flatMap((directory) => ["opencode.json", "opencode.jsonc"].map((name) => join(directory, name))),
-    ...directories.flatMap((directory) =>
-      ["opencode.json", "opencode.jsonc"].map((name) => join(directory, ".opencode", name)),
-    ),
+    ...directories.flatMap((directory) => names.map((name) => join(directory, name))),
+    ...directories.flatMap((directory) => names.map((name) => join(directory, ".opencode", name))),
   ]
   const documents = await Promise.all(
     paths.map(async (path) => {
@@ -71,23 +78,20 @@ export async function loadTargets(location: Location.Info) {
   const targets = new Map<string, Target>()
   for (const [providerID, provider] of providers) {
     if (!isPlainObject(provider["models"])) continue
-    const providerCataID = providerCataIDs.get(providerID)
+    const providerCataID = catalogID(providerHints[providerID]) ?? providerCataIDs.get(providerID)
     for (const [configKey, rawModel] of Object.entries(provider["models"])) {
-      const previous = targets.get(`${providerID}\0${configKey}`)
+      const key = `${providerID}\0${configKey}`
+      const previous = targets.get(key)
       const raw = isPlainObject(rawModel) ? rawModel : undefined
+      const hint = catalogID(modelHints[`${providerID}/${configKey}`])
       const rawCataID = typeof raw?.["cataID"] === "string" ? raw["cataID"].trim() : undefined
       const rawModelID = typeof raw?.["modelID"] === "string" ? raw["modelID"].trim() : undefined
-      const cataID = rawCataID || rawModelID || previous?.cataID
-      targets.set(`${providerID}\0${configKey}`, {
+      const cataID = hint || rawCataID || previous?.cataID
+      const modelID = rawModelID || previous?.modelID
+      targets.set(key, {
         providerID,
         configKey,
-        modelKeys: [
-          ...new Set(
-            [rawCataID, rawModelID, previous?.cataID, configKey]
-              .filter((id): id is string => Boolean(id))
-              .map(kebabCase),
-          ),
-        ],
+        ...(modelID ? { modelID } : {}),
         providerKey: kebabCase(providerID),
         ...(cataID === undefined ? {} : { cataID }),
         ...(providerCataID === undefined ? {} : { providerCataID }),
