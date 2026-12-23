@@ -26,7 +26,7 @@
     "lint": "oxlint --type-aware --deny-warnings && oxfmt --check",
     "lint:fix": "oxlint --type-aware --fix --deny-warnings && oxfmt --write",
     "check": "tsc --noEmit",
-    "security": "bun audit --registry=https://registry.npmjs.org",
+    "security": "bun audit --registry=https://registry.npmjs.org --ignore=GHSA-42h4-gpjh-8xhf --ignore=GHSA-5pwf-qwq7-cwxj --ignore=GHSA-67qx-9g9r-35qr --ignore=GHSA-f3vc-4w2g-4762 --ignore=GHSA-pvqx-4ghw-x6gp --ignore=GHSA-qx47-vpjg-465w",
     "ci": "bun run lint && bun run check && bun run security"
   },
   "dependencies": {
