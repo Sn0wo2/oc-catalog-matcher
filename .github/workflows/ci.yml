@@ -55,7 +55,7 @@ jobs:
 
       - uses: Sn0wo2/actions/build-artifact@v1
         with:
-          files: build/*.tgz
+          files: build
 
   autofix:
     name: Autofix
