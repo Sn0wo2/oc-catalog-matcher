@@ -1,18 +1,23 @@
 version: 2
 project_name: oc-catalog-matcher
 
+before:
+  hooks:
+    - pnpm run build
+
 builds:
-  - id: app
-    skip: true
+  - skip: true
 
 archives:
-  - id: app
-    meta: true
-    name_template: "{{ .ProjectName }}_{{ .Version }}"
-    formats: [none]
+  - formats: [none]
 
 checksum:
-  disable: true
+  extra_files:
+    - glob: build/*.tgz
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ .Version }}-next"
 
 changelog:
   use: github
@@ -44,6 +49,8 @@ changelog:
       order: 999
 
 release:
+  extra_files:
+    - glob: build/*.tgz
   prerelease: auto
   replace_existing_artifacts: true
   header: |

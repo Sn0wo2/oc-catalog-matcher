@@ -1,0 +1,18 @@
+overrides:
+  '@ai-sdk/provider-utils': '4.0.33'
+  'glob': '14.0.9'
+  'minimatch': '11.0.18'
+  'semver': '7.8.6'
+  'tar': '8.1.10'
+  'ws': '8.23.4'
+  'zod@^3.25.76': '4.6.7'
+allowBuilds:
+  '@parcel/watcher': false
+audit:
+  ignore:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-5pwf-qwq7-cwxj
+    - GHSA-67qx-9g9r-35qr
+    - GHSA-f3vc-4w2g-4762
+    - GHSA-pvqx-4ghw-x6gp
+    - GHSA-qx47-vpjg-465w

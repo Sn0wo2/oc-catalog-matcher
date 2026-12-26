@@ -7,19 +7,19 @@ const match = z.object({ ...model.shape, ...source.shape, modelScore: z.number()
 export type CatalogMatch = z.infer<typeof match>
 
 export const matchRpc = {
-  id: "oc-catalog-matcher",
-  methods: {
-    lookup: {
-      input: model,
-      output: z.discriminatedUnion("matched", [
-        z.object({ matched: z.literal(false) }),
-        source.extend({ matched: z.literal(true) }),
-      ]),
-    },
-    list: {
-      input: z.object({ providerID: z.string().optional() }),
-      output: z.array(match),
-    },
-  },
-  events: {},
+	id: "oc-catalog-matcher",
+	methods: {
+		lookup: {
+			input: model,
+			output: z.discriminatedUnion("matched", [
+				z.object({ matched: z.literal(false) }),
+				source.extend({ matched: z.literal(true) }),
+			]),
+		},
+		list: {
+			input: z.object({ providerID: z.string().optional() }),
+			output: z.array(match),
+		},
+	},
+	events: {},
 }

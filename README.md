@@ -12,12 +12,12 @@ Find your OpenCode2 config at ~/.config/opencode.jsonc
 
 ```jsonc
 {
-  "$schema": "https://opencode.ai/config.json",
-  // ...
-  "plugins": [
-    // ...
-    "github:Sn0wo2/oc-catalog-matcher",
-  ],
+	"$schema": "https://opencode.ai/config.json",
+	// ...
+	"plugins": [
+		// ...
+		"github:Sn0wo2/oc-catalog-matcher",
+	],
 }
 ```
 
@@ -29,15 +29,15 @@ When the automatic match picks the wrong entry, pin it in the plugin entry's `op
 
 ```jsonc
 {
-  "plugins": [
-    {
-      "package": "github:Sn0wo2/oc-catalog-matcher",
-      "options": {
-        "providers": { "openrouter": "zai" },
-        "models": { "zai/glm-4.7-air": "glm-4.6" },
-      },
-    },
-  ],
+	"plugins": [
+		{
+			"package": "github:Sn0wo2/oc-catalog-matcher",
+			"options": {
+				"providers": { "openrouter": "zai" },
+				"models": { "zai/glm-4.7-air": "glm-4.6" },
+			},
+		},
+	],
 }
 ```
 
