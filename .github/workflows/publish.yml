@@ -97,10 +97,6 @@ jobs:
       - &install
         run: pnpm install --frozen-lockfile
 
-      - uses: Sn0wo2/actions/goreleaser-setup@v1
-        with:
-          chocolatey: false
-
       - uses: goreleaser/goreleaser-action@v7
         with:
           args: release --clean --snapshot
@@ -138,12 +134,10 @@ jobs:
 
       - run: pnpm run build
 
-      - run: npm publish build/*.tgz --access public --tag ${{ contains(needs.prepare.outputs.version, '-') && 'next' || 'latest' }}
-
-      - uses: Sn0wo2/actions/goreleaser-setup@v1
-        with:
-          chocolatey: false
-          login: true
+      - name: Publish npm package
+        run: |
+          package=$(node -p "const { name, version } = require('./package.json'); name + '-' + version + '.tgz'")
+          npm publish "./build/$package" --access public --tag ${{ contains(needs.prepare.outputs.version, '-') && 'next' || 'latest' }}
 
       - uses: goreleaser/goreleaser-action@v7
         with:
