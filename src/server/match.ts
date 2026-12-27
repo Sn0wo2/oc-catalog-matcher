@@ -26,20 +26,6 @@ const OFFICIAL_FAMILIES = [
 	["mistral", "mistral"],
 ] as const
 
-const MERGEABLE_KEYS = [
-	"name",
-	"family",
-	"capabilities",
-	"limit",
-	"cost",
-	"compatibility",
-	"time",
-	"settings",
-	"headers",
-	"body",
-	"variants",
-] as const
-
 type CatalogEntry = {
 	providerID: string
 	modelID: string
@@ -47,20 +33,21 @@ type CatalogEntry = {
 	official: boolean
 	completeness: number
 	model: Model.Info
-	metadata: Partial<Record<(typeof MERGEABLE_KEYS)[number], unknown>>
+	metadata: Partial<Record<keyof Model.Info, unknown>>
 }
 
 type Match = { candidate: CatalogEntry; modelScore: number; providerScore: number }
 
 export function matchDonors(draft: ProviderEditor, targets: readonly Target[]) {
-	if (targets.length === 0) return new Map<string, Match>()
+	const matches = new Map<string, Match>()
+	if (!targets.length) return matches
 	const index = new Map<string, CatalogEntry[]>()
 	for (const record of draft.list()) {
 		for (const model of record.models.values()) {
 			if (model.id !== model.modelID) continue
 			const defaults = Model.Info.default(model.providerID, model.id)
-			const differs: Partial<Record<(typeof MERGEABLE_KEYS)[number], boolean>> = {
-				name: model.name !== model.id && model.name !== model.modelID,
+			const differs = {
+				name: model.name !== model.id,
 				family: model.family !== undefined,
 				capabilities: !isEqual(model.capabilities, defaults.capabilities),
 				limit: !isEqual(model.limit, defaults.limit),
@@ -72,8 +59,10 @@ export function matchDonors(draft: ProviderEditor, targets: readonly Target[]) {
 				body: model.body !== undefined && !isEmptyObject(model.body),
 				variants: model.variants.length > 0,
 			}
-			const metadata: Partial<Record<(typeof MERGEABLE_KEYS)[number], unknown>> = {}
-			for (const key of MERGEABLE_KEYS) if (differs[key]) metadata[key] = model[key]
+			const metadata: CatalogEntry["metadata"] = {}
+			for (const key of Object.keys(differs) as (keyof typeof differs)[]) {
+				if (differs[key]) metadata[key] = model[key]
+			}
 			if (isEmptyObject(metadata)) continue
 			const providerKey = kebabCase(model.providerID)
 			const family = model.family
@@ -85,17 +74,14 @@ export function matchDonors(draft: ProviderEditor, targets: readonly Target[]) {
 					family !== undefined &&
 					OFFICIAL_FAMILIES.some(([stem, provider]) => family.startsWith(stem) && provider === providerKey),
 				completeness:
-					(metadata.limit !== undefined || metadata.capabilities !== undefined ? 2 : 0) +
-					(metadata.cost !== undefined ? 2 : 0) +
-					(metadata.variants !== undefined ? 2 : 0) +
-					(metadata.family !== undefined ||
-					metadata.compatibility !== undefined ||
-					metadata.time !== undefined
-						? 2
-						: 0) +
-					(metadata.settings !== undefined || metadata.headers !== undefined || metadata.body !== undefined
-						? 2
-						: 0),
+					2 *
+					[
+						differs.limit || differs.capabilities,
+						differs.cost,
+						differs.variants,
+						differs.family || differs.compatibility || differs.time,
+						differs.settings || differs.headers || differs.body,
+					].filter(Boolean).length,
 				metadata,
 				model,
 			}
@@ -143,7 +129,6 @@ export function matchDonors(draft: ProviderEditor, targets: readonly Target[]) {
 		if (group) group.push(version)
 		else families.set(version.family, [version])
 	}
-	const matches = new Map<string, Match>()
 	next: for (const target of targets) {
 		const id = `${target.providerID}\0${target.configKey}`
 		const resolved = draft.get(target.providerID)?.models.get(target.configKey)?.modelID.trim()
